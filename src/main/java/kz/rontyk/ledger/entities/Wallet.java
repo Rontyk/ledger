@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import kz.rontyk.ledger.entities.enums.Currency;
 import kz.rontyk.ledger.entities.enums.SystemWalletCode;
 import kz.rontyk.ledger.entities.enums.WalletType;
+import kz.rontyk.ledger.exception.InsufficientFundsException;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -61,10 +62,10 @@ public class Wallet extends AbstractEntity<Long> {
 
     public void debit(long amount){
         if (amount <= 0) {
-            throw new IllegalArgumentException("Сумма денег должна быть больше нуля: " + amount);
+            throw new IllegalArgumentException( "Сумма денег должна быть больше нуля: " + amount);
         }
         if (!this.allowNegative){
-            if (this.money - amount <0) throw new IllegalArgumentException("В кошелке недостаточна средств");
+            if (this.money - amount <0) throw new InsufficientFundsException("В кошельке недостаточно средств");
         }
         this.money -= amount;
     }

@@ -29,6 +29,34 @@ public class Transfer extends AbstractEntity<Long>{
         this.currency = fromWallet.getCurrency();
     }
 
+    @Column(name = "money", nullable = false)
+    @Positive
+    private long money;
+
+    @Column(name = "transfer_status", nullable = false)
+    @Enumerated(EnumType.STRING)
+    private TransferStatus transferStatus;
+
+    @Column(name = "transfer_type", nullable = false)
+    @Enumerated(EnumType.STRING)
+    private TransferType transferType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "currency", nullable = false)
+    private Currency currency;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "from_wallet", nullable = false)
+    private Wallet fromWallet;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "to_wallet", nullable = false)
+    private Wallet toWallet;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id")
+    private Order order;
+
     public static Transfer p2p(Wallet fromWallet, Wallet toWallet, long money){
         return new Transfer(money, fromWallet, toWallet, null, TransferType.P2P);
     }
@@ -53,34 +81,8 @@ public class Transfer extends AbstractEntity<Long>{
         return new Transfer(money, fromWallet, toWallet, order, TransferType.REFUND);
     }
 
-
-    @Column(name = "money", nullable = false)
-    @Positive
-    private long money;
-
-    @Column(name = "transfer_status", nullable = false)
-    @Enumerated(EnumType.STRING)
-    @Setter
-    private TransferStatus transferStatus;
-
-    @Column(name = "transfer_type", nullable = false)
-    @Enumerated(EnumType.STRING)
-    private TransferType transferType;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "currency", nullable = false)
-    private Currency currency;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "from_wallet", nullable = false)
-    private Wallet fromWallet;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "to_wallet", nullable = false)
-    private Wallet toWallet;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "order_id")
-    private Order order;
-
+    public void complete(){
+        if (this.transferStatus != TransferStatus.PENDING) throw new IllegalStateException("завершить можно только через pending");
+        this.transferStatus = TransferStatus.COMPLETED;
+    }
 }
