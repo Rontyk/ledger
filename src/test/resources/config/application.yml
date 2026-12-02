@@ -1,0 +1,8 @@
+# Лежит в config/, чтобы дополнять основной application.yml.
+# Файл src/test/resources/application.yml подменил бы его целиком.
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:9/realms/test
