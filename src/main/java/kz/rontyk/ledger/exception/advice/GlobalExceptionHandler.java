@@ -1,43 +1,51 @@
 package kz.rontyk.ledger.exception.advice;
 
-import kz.rontyk.ledger.dto.response.ErrorResponseDto;
-import kz.rontyk.ledger.exception.DbNotFoundException;
+import kz.rontyk.ledger.exception.IncompleteProfileException;
+import kz.rontyk.ledger.exception.InsufficientFundsException;
+import kz.rontyk.ledger.exception.PhoneAlreadyTakenException;
+import kz.rontyk.ledger.exception.UserNotFoundException;
+import kz.rontyk.ledger.exception.WalletNotFoundException;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.annotation.ControllerAdvice;
+import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+/**
+ * Ошибки отдаются в формате ProblemDetail (RFC 9457): type, title, status, detail.
+ * Стандартные ошибки Spring MVC (кривой JSON, @Valid, 405 и т.д.) обрабатывает
+ * родительский ResponseEntityExceptionHandler в том же формате.
+ */
 @Slf4j
-@ControllerAdvice
-public class GlobalExceptionHandler {
+@RestControllerAdvice
+public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
-    @ExceptionHandler(DbNotFoundException.class)
-    public ResponseEntity<ErrorResponseDto> handlePositionNotFoundException(DbNotFoundException ex) {
-        log.error("DbRowNotFoundException exception: ", ex);
-        ErrorResponseDto errorResponse = new ErrorResponseDto(ex.getError(), ex.getMessage());
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(errorResponse);
+    @ExceptionHandler({UserNotFoundException.class, WalletNotFoundException.class})
+    public ProblemDetail handleNotFound(RuntimeException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ErrorResponseDto> handleMethodArgumentNotValidException(MethodArgumentNotValidException ex) {
-        log.error("MethodArgumentNotValidException exception: ", ex);
-        ErrorResponseDto errorResponse = new ErrorResponseDto(
-                HttpStatus.BAD_REQUEST.getReasonPhrase(),
-                ex.getBindingResult().getAllErrors().get(0).getDefaultMessage()
-        );
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(errorResponse);
+    @ExceptionHandler(PhoneAlreadyTakenException.class)
+    public ProblemDetail handlePhoneTaken(PhoneAlreadyTakenException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
     }
 
-    @ExceptionHandler(DataIntegrityViolationException.class)
-    public ResponseEntity<ErrorResponseDto> handleDataIntegrityViolationException(MethodArgumentNotValidException ex) {
-        log.error("DataIntegrityViolationException exception: ", ex);
-        ErrorResponseDto errorResponse = new ErrorResponseDto(
-                HttpStatus.BAD_REQUEST.getReasonPhrase(),
-                ex.getBindingResult().getAllErrors().get(0).getDefaultMessage()
-        );
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(errorResponse);
+    @ExceptionHandler(InsufficientFundsException.class)
+    public ProblemDetail handleInsufficientFunds(InsufficientFundsException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
+    }
+
+    @ExceptionHandler({IncompleteProfileException.class, IllegalArgumentException.class})
+    public ProblemDetail handleBadRequest(RuntimeException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    // Все остальное: клиенту только общий текст, подробности в лог.
+    // В сообщении исключения может оказаться SQL или имена таблиц.
+    @ExceptionHandler(Exception.class)
+    public ProblemDetail handleUnexpected(Exception ex) {
+        log.error("Unexpected error", ex);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "Internal error");
     }
 }

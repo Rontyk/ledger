@@ -59,7 +59,10 @@ class MeControllerTest {
         String phone = newPhone();
 
         mockMvc.perform(post("/api/me").with(token(sub, phone)))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.keycloakId").value(sub.toString()))
+                .andExpect(jsonPath("$.phone").value(phone))
+                .andExpect(jsonPath("$.hasWallet").value(false));
 
         User user = userRepository.findByKeycloakId(sub).orElseThrow();
         assertThat(user.getName()).isEqualTo("Test");
@@ -115,14 +118,36 @@ class MeControllerTest {
                 .andExpect(status().isCreated());
 
         mockMvc.perform(get("/api/me").with(token(sub, phone)))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.keycloakId").value(sub.toString()))
+                .andExpect(jsonPath("$.phone").value(phone))
+                .andExpect(jsonPath("$.hasWallet").value(false));
     }
 
     @Test
-    void errorDoesNotExposeStackTrace() throws Exception {
+    void errorIsProblemDetailWithoutStackTrace() throws Exception {
         mockMvc.perform(get("/api/me").with(token(UUID.randomUUID(), newPhone())))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.stack_trace").doesNotExist());
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.detail").exists())
+                .andExpect(jsonPath("$.stack_trace").doesNotExist())
+                .andExpect(jsonPath("$.trace").doesNotExist());
+    }
+
+    // ---------- плохой токен ----------
+
+    @Test
+    void postWithoutPhoneClaimReturns400AndCreatesNothing() throws Exception {
+        UUID sub = UUID.randomUUID();
+
+        mockMvc.perform(post("/api/me").with(jwt().jwt(j -> j
+                        .subject(sub.toString())
+                        .claim("given_name", "Test")
+                        .claim("family_name", "User"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Claim 'phone' is missing in the token"));
+
+        assertThat(userRepository.findByKeycloakId(sub)).isEmpty();
     }
 
     // ---------- помощники ----------
