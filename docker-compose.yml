@@ -1,6 +1,6 @@
 services:
   postgres:
-    container_name: ledger
+    container_name: ledger-postgres
     image: postgres:17
     expose:
       - ${DATABASE_PORT}
@@ -13,6 +13,22 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
+
+
+  keycloak:
+    image: keycloak/keycloak:26.3.2
+    container_name: ledger-keycloak
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_PASSWORD}
+    ports:
+      - "${KEYCLOAK_PORT}:8080"
+    command:
+      - start-dev
+      - --import-realm
+    restart: unless-stopped
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import
 
 volumes:
   postgres_data:

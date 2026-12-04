@@ -1,15 +1,31 @@
 package kz.rontyk.ledger.entities;
 
 import jakarta.persistence.*;
-import lombok.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.util.UUID;
 
 @Entity
 @Getter
-@Setter
 @Table(name = "_user")
-@AllArgsConstructor
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class User extends AbstractEntity<Long>{
+public class User extends AbstractEntity<Long> {
+
+    private User(UUID keycloakId, String name, String surname, String phone) {
+        this.keycloakId = keycloakId;
+        this.name = name;
+        this.surname = surname;
+        this.phone = phone;
+    }
+
+    public static User create(UUID keycloakId, String name, String surname, String phone) {
+        return new User(keycloakId, name, surname, phone);
+    }
+
+    @Column(name = "keycloak_id", nullable = false, unique = true, updatable = false)
+    private UUID keycloakId;
 
     @Column(name = "name", nullable = false)
     private String name;
@@ -17,11 +33,10 @@ public class User extends AbstractEntity<Long>{
     @Column(name = "surname", nullable = false)
     private String surname;
 
-    @Column(name = "phone", nullable = false)
+    @Column(name = "phone", nullable = false, unique = true)
     private String phone;
 
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "wallet_id", referencedColumnName = "id")
     private Wallet wallet;
-
 }
