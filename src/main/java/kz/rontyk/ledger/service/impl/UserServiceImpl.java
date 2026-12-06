@@ -25,7 +25,7 @@ public class UserServiceImpl implements UserService {
     public RegistrationResult activate(KeycloakProfile profile) {
         var existing = userRepository.findByKeycloakId(profile.keycloakId());
         if (existing.isPresent()) {
-            return new RegistrationResult(UserResponse.from(existing.get()), false);
+            return new RegistrationResult(UserResponse.from(syncPhone(existing.get(), profile.phone())), false);
         }
         try {
             User user = userRepository.saveAndFlush(User.create(
@@ -35,6 +35,18 @@ public class UserServiceImpl implements UserService {
             return userRepository.findByKeycloakId(profile.keycloakId())
                     .map(user -> new RegistrationResult(UserResponse.from(user), false))
                     .orElseThrow(() -> new PhoneAlreadyTakenException("Phone is already registered"));
+        }
+    }
+
+    private User syncPhone(User user, String phoneFromToken) {
+        if (phoneFromToken.equals(user.getPhone())) {
+            return user;
+        }
+        user.changePhone(phoneFromToken);
+        try {
+            return userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            throw new PhoneAlreadyTakenException("Phone is already registered");
         }
     }
 
