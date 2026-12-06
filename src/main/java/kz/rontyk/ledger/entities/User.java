@@ -13,6 +13,10 @@ import java.util.UUID;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User extends AbstractEntity<Long> {
 
+    // Тот же формат, что в user profile Keycloak. Проверяем и здесь,
+    // чтобы база не зависела от настроек realm.
+    private static final String PHONE_FORMAT = "^\\+7\\d{10}$";
+
     private User(UUID keycloakId, String name, String surname, String phone) {
         this.keycloakId = keycloakId;
         this.name = name;
@@ -21,7 +25,19 @@ public class User extends AbstractEntity<Long> {
     }
 
     public static User create(UUID keycloakId, String name, String surname, String phone) {
-        return new User(keycloakId, name, surname, phone);
+        return new User(keycloakId, name, surname, requireValidPhone(phone));
+    }
+
+    /** Юзер сменил номер в Keycloak, переносим его к нам. */
+    public void changePhone(String newPhone) {
+        this.phone = requireValidPhone(newPhone);
+    }
+
+    private static String requireValidPhone(String phone) {
+        if (phone == null || !phone.matches(PHONE_FORMAT)) {
+            throw new IllegalArgumentException("Phone must match +7XXXXXXXXXX");
+        }
+        return phone;
     }
 
     @Column(name = "keycloak_id", nullable = false, unique = true, updatable = false)

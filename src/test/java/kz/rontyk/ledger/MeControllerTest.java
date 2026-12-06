@@ -98,6 +98,61 @@ class MeControllerTest {
         assertThat(userRepository.findByKeycloakId(secondSub)).isEmpty();
     }
 
+    @Test
+    void postWithInvalidPhoneFormatReturns400AndCreatesNothing() throws Exception {
+        UUID sub = UUID.randomUUID();
+
+        mockMvc.perform(post("/api/me").with(token(sub, "87011234567")))
+                .andExpect(status().isBadRequest());
+
+        assertThat(userRepository.findByKeycloakId(sub)).isEmpty();
+    }
+
+    // ---------- смена телефона в Keycloak ----------
+
+    @Test
+    void postWithNewPhoneUpdatesIt() throws Exception {
+        UUID sub = UUID.randomUUID();
+        mockMvc.perform(post("/api/me").with(token(sub, newPhone())))
+                .andExpect(status().isCreated());
+        String newPhone = newPhone();
+
+        mockMvc.perform(post("/api/me").with(token(sub, newPhone)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.phone").value(newPhone));
+
+        assertThat(userRepository.findByKeycloakId(sub).orElseThrow().getPhone()).isEqualTo(newPhone);
+    }
+
+    @Test
+    void postWithNewPhoneTakenByAnotherUserReturns409AndKeepsOldPhone() throws Exception {
+        String takenPhone = newPhone();
+        mockMvc.perform(post("/api/me").with(token(UUID.randomUUID(), takenPhone)))
+                .andExpect(status().isCreated());
+        UUID sub = UUID.randomUUID();
+        String oldPhone = newPhone();
+        mockMvc.perform(post("/api/me").with(token(sub, oldPhone)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/me").with(token(sub, takenPhone)))
+                .andExpect(status().isConflict());
+
+        assertThat(userRepository.findByKeycloakId(sub).orElseThrow().getPhone()).isEqualTo(oldPhone);
+    }
+
+    @Test
+    void postWithNewPhoneInInvalidFormatReturns400AndKeepsOldPhone() throws Exception {
+        UUID sub = UUID.randomUUID();
+        String oldPhone = newPhone();
+        mockMvc.perform(post("/api/me").with(token(sub, oldPhone)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/me").with(token(sub, "+7 701 123 45 67")))
+                .andExpect(status().isBadRequest());
+
+        assertThat(userRepository.findByKeycloakId(sub).orElseThrow().getPhone()).isEqualTo(oldPhone);
+    }
+
     // ---------- GET /api/me ----------
 
     @Test
