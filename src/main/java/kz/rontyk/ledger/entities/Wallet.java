@@ -55,17 +55,17 @@ public class Wallet extends AbstractEntity<Long> {
 
     public void credit(long amount){
         if (amount <= 0) {
-            throw new IllegalArgumentException("Сумма зачисления должна быть больше нуля: " + amount);
+            throw new IllegalArgumentException("Amount must be more than 0: " + amount);
         }
         this.money += amount;
     }
 
     public void debit(long amount){
         if (amount <= 0) {
-            throw new IllegalArgumentException( "Сумма денег должна быть больше нуля: " + amount);
+            throw new IllegalArgumentException( "Amount must be more than 0: " + amount);
         }
         if (!this.allowNegative){
-            if (this.money - amount <0) throw new InsufficientFundsException("В кошельке недостаточно средств");
+            if (this.money - amount <0) throw new InsufficientFundsException("Insufficient funds in the wallet");
         }
         this.money -= amount;
     }

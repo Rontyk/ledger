@@ -10,4 +10,5 @@ import java.util.UUID;
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByKeycloakId(UUID keycloakId);
+    Optional<User> findByPhone(String phone);
 }

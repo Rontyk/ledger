@@ -1,6 +1,7 @@
 package kz.rontyk.ledger.entities;
 
 import jakarta.persistence.*;
+import kz.rontyk.ledger.exception.WalletAlreadyExistException;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -37,6 +38,12 @@ public class User extends AbstractEntity<Long> {
         return phone;
     }
 
+    public Wallet openWallet(){
+        if (this.wallet != null) throw new WalletAlreadyExistException("Wallet is already opened");
+        this.wallet = Wallet.forUser();
+        return this.wallet;
+    }
+
     @Column(name = "keycloak_id", nullable = false, unique = true, updatable = false)
     private UUID keycloakId;
 
@@ -49,7 +56,7 @@ public class User extends AbstractEntity<Long> {
     @Column(name = "phone", nullable = false, unique = true)
     private String phone;
 
-    @OneToOne(fetch = FetchType.LAZY)
+    @OneToOne(fetch = FetchType.LAZY, cascade = CascadeType.PERSIST)
     @JoinColumn(name = "wallet_id", referencedColumnName = "id")
     private Wallet wallet;
 }
