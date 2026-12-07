@@ -20,7 +20,7 @@ public class TransferServiceImpl implements TransferService {
 
     @Override
     @Transactional
-    public void p2p(long fromWalletId, long toWalletId, long money) {
+    public Transfer p2p(long fromWalletId, long toWalletId, long money) {
         Wallet fromWallet = walletRepository.findById(fromWalletId)
                 .orElseThrow(() -> new WalletNotFoundException("Wallet not found"));
         Wallet toWallet = walletRepository.findById(toWalletId)
@@ -30,6 +30,7 @@ public class TransferServiceImpl implements TransferService {
         toWallet.credit(money);
         transfer.complete();
         transferRepository.save(transfer);
+        return transfer;
     }
 
     @Override

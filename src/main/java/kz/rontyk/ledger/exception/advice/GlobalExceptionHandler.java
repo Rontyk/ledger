@@ -1,10 +1,6 @@
 package kz.rontyk.ledger.exception.advice;
 
-import kz.rontyk.ledger.exception.IncompleteProfileException;
-import kz.rontyk.ledger.exception.InsufficientFundsException;
-import kz.rontyk.ledger.exception.PhoneAlreadyTakenException;
-import kz.rontyk.ledger.exception.UserNotFoundException;
-import kz.rontyk.ledger.exception.WalletNotFoundException;
+import kz.rontyk.ledger.exception.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -21,8 +17,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
-    @ExceptionHandler(PhoneAlreadyTakenException.class)
-    public ProblemDetail handlePhoneTaken(PhoneAlreadyTakenException ex) {
+    @ExceptionHandler({PhoneAlreadyTakenException.class, WalletAlreadyExistException.class})
+    public ProblemDetail handleConflict(RuntimeException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
     }
 
