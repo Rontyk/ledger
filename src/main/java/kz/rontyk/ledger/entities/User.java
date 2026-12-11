@@ -44,6 +44,10 @@ public class User extends AbstractEntity<Long> {
         return this.wallet;
     }
 
+    public String nameForHistory(){
+        return this.name + " " + this.surname.charAt(0) + ".";
+    }
+
     @Column(name = "keycloak_id", nullable = false, unique = true, updatable = false)
     private UUID keycloakId;
 

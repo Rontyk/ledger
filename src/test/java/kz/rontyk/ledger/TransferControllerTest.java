@@ -20,8 +20,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
+import static org.hamcrest.Matchers.hasSize;
 
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
@@ -210,6 +213,92 @@ class TransferControllerTest {
         assertThat(balanceOf(a)).isEqualTo(4_000);
         assertThat(balanceOf(b)).isEqualTo(1_000);
         assertThat(walletRepository.findAll().stream().mapToLong(Wallet::getMoney).sum()).isZero();
+    }
+
+    @Test
+    void historyShowsOnlyOwnTransfersForBothSides() throws Exception {
+        Client a = clientWithWallet("Test", "User");
+        Client b = clientWithWallet("Alice", "Brown");
+        topUp(a, 5_000);
+        topUp(a, 5_000);
+        topUp(a, 5_000);
+
+        mockMvc.perform(p2pRequest(b.phone(), 1_100).with(a.token())).andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/transfers/history").with(a.token()))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(4)))
+                .andExpect(jsonPath("$.content[0].transferType").value("P2P"))
+                .andExpect(jsonPath("$.content[0].amount").value("-1100"))
+                .andExpect(jsonPath("$.content[0].toUserName").value("Alice B."))
+                .andExpect(jsonPath("$.content[1].transferType").value("TOPUP"))
+                .andExpect(jsonPath("$.content[1].amount").value("+5000"))
+                .andExpect(jsonPath("$.content[1].fromUserName").value("Transfer from other bank"));
+
+        mockMvc.perform(get("/api/transfers/history").with(b.token()))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].transferType").value("P2P"))
+                .andExpect(jsonPath("$.content[0].amount").value("+1100"))
+                .andExpect(jsonPath("$.content[0].fromUserName").value("Test U."))
+                .andExpect(jsonPath("$.totalElements").value(1));
+
+    }
+
+    @Test
+    void historyPagination() throws Exception {
+        Client a = clientWithWallet("Test", "User");
+        topUp(a, 1_000);
+        topUp(a, 2_000);
+        topUp(a, 3_000);
+
+        mockMvc.perform(get("/api/transfers/history")
+                        .param("page", "0")
+                        .param("size", "2")
+                        .with(a.token()))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.content[0].amount").value("+3000"))
+                .andExpect(jsonPath("$.content[1].amount").value("+2000"))
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.totalPages").value(2));
+
+        mockMvc.perform(get("/api/transfers/history")
+                        .param("page", "1")
+                        .param("size", "2")
+                        .with(a.token()))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].amount").value("+1000"))
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.totalPages").value(2));
+    }
+
+    @Test
+    void historyReturns404WhenUserHasNoWallet() throws Exception {
+        Client client = activatedClient("Test", "User");
+
+        mockMvc.perform(get("/api/transfers/history")
+                        .with(client.token()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("You have no wallet, call POST /api/me/wallet"));
+    }
+
+    @Test
+    void historyReturns404WhenProfileIsNotActivated() throws Exception {
+        UUID sub = UUID.randomUUID();
+
+        mockMvc.perform(get("/api/transfers/history")
+                        .with(token(sub, newPhone(), "Test", "User")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail")
+                        .value("Profile is not activated, call POST /api/me first"));
+
+        assertThat(userRepository.findByKeycloakId(sub)).isEmpty();
     }
 
     private record Client(UUID sub, String phone, RequestPostProcessor token) {
