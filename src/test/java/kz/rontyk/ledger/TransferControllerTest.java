@@ -1,9 +1,12 @@
 package kz.rontyk.ledger;
 
+import jakarta.persistence.EntityManagerFactory;
 import kz.rontyk.ledger.entities.Wallet;
 import kz.rontyk.ledger.repository.TransferRepository;
 import kz.rontyk.ledger.repository.UserRepository;
 import kz.rontyk.ledger.repository.WalletRepository;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -44,6 +47,9 @@ class TransferControllerTest {
 
     @Autowired
     TransferRepository transferRepository;
+
+    @Autowired
+    EntityManagerFactory entityManagerFactory;
 
     @Test
     void p2pWithoutTokenReturns401() throws Exception {
@@ -299,6 +305,54 @@ class TransferControllerTest {
                         .value("Profile is not activated, call POST /api/me first"));
 
         assertThat(userRepository.findByKeycloakId(sub)).isEmpty();
+    }
+
+    @Test
+    void historyUsesSameNumberOfQueriesForDifferentNumberOfSenders() throws Exception {
+        Statistics stats = entityManagerFactory
+                .unwrap(SessionFactory.class)
+                .getStatistics();
+
+        Client recipient3 = clientWithWallet("Recipient", "Three");
+        Client recipient10 = clientWithWallet("Recipient", "Ten");
+
+        for (int i = 0; i < 3; i++) {
+            Client sender = clientWithWallet("Sender" + i, "Three");
+            topUp(sender, 5_000);
+
+            mockMvc.perform(p2pRequest(recipient3.phone(), 100).with(sender.token()))
+                    .andExpect(status().isCreated());
+        }
+
+        for (int i = 0; i < 10; i++) {
+            Client sender = clientWithWallet("Sender" + i, "Ten");
+            topUp(sender, 5_000);
+
+            mockMvc.perform(p2pRequest(recipient10.phone(), 100).with(sender.token()))
+                    .andExpect(status().isCreated());
+        }
+
+        stats.clear();
+
+        mockMvc.perform(get("/api/transfers/history").with(recipient3.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(3)));
+
+        long queriesFor3 = stats.getPrepareStatementCount();
+
+        stats.clear();
+
+        mockMvc.perform(get("/api/transfers/history").with(recipient10.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(10)));
+
+        long queriesFor10 = stats.getPrepareStatementCount();
+
+        assertThat(queriesFor3).isPositive();
+
+        assertThat(queriesFor3)
+                .as("SQL statements for 3 different senders")
+                .isEqualTo(queriesFor10);
     }
 
     private record Client(UUID sub, String phone, RequestPostProcessor token) {
