@@ -249,8 +249,24 @@ class TransferControllerTest {
                 .andExpect(jsonPath("$.content[0].transferType").value("P2P"))
                 .andExpect(jsonPath("$.content[0].amount").value("+1100"))
                 .andExpect(jsonPath("$.content[0].fromUserName").value("Test U."))
-                .andExpect(jsonPath("$.totalElements").value(1));
+                .andExpect(jsonPath("$.page.totalElements").value(1));
 
+    }
+
+    @Test
+    void historyLimitsPageSize() throws Exception {
+        Client a = clientWithWallet("Test", "User");
+        topUp(a, 1_000);
+        topUp(a, 2_000);
+        topUp(a, 3_000);
+
+        mockMvc.perform(get("/api/transfers/history")
+                        .param("page", "0")
+                        .param("size", "2000")
+                        .with(a.token()))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.size").value(100));
     }
 
     @Test
@@ -269,8 +285,8 @@ class TransferControllerTest {
                 .andExpect(jsonPath("$.content", hasSize(2)))
                 .andExpect(jsonPath("$.content[0].amount").value("+3000"))
                 .andExpect(jsonPath("$.content[1].amount").value("+2000"))
-                .andExpect(jsonPath("$.totalElements").value(3))
-                .andExpect(jsonPath("$.totalPages").value(2));
+                .andExpect(jsonPath("$.page.totalElements").value(3))
+                .andExpect(jsonPath("$.page.totalPages").value(2));
 
         mockMvc.perform(get("/api/transfers/history")
                         .param("page", "1")
@@ -280,8 +296,8 @@ class TransferControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content", hasSize(1)))
                 .andExpect(jsonPath("$.content[0].amount").value("+1000"))
-                .andExpect(jsonPath("$.totalElements").value(3))
-                .andExpect(jsonPath("$.totalPages").value(2));
+                .andExpect(jsonPath("$.page.totalElements").value(3))
+                .andExpect(jsonPath("$.page.totalPages").value(2));
     }
 
     @Test
