@@ -19,6 +19,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -103,7 +104,7 @@ public class WalletServiceImpl implements WalletService {
                     t,
                     fromUser,
                     toUser,
-                    t.getFromWallet().getId() == wallet.getId()
+                    Objects.equals(t.getFromWallet().getId(), wallet.getId())
             );
         });
     }
