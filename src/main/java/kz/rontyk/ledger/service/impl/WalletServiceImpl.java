@@ -10,7 +10,6 @@ import kz.rontyk.ledger.exception.UserNotFoundException;
 import kz.rontyk.ledger.exception.WalletNotFoundException;
 import kz.rontyk.ledger.repository.TransferRepository;
 import kz.rontyk.ledger.repository.UserRepository;
-import kz.rontyk.ledger.repository.WalletRepository;
 import kz.rontyk.ledger.service.TransferService;
 import kz.rontyk.ledger.service.WalletService;
 import lombok.RequiredArgsConstructor;
@@ -19,8 +18,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Objects;
-import java.util.UUID;
+import java.util.*;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -28,7 +28,6 @@ public class WalletServiceImpl implements WalletService {
 
     private final UserRepository userRepository;
     private final TransferService transferService;
-    private final WalletRepository walletRepository;
     private final TransferRepository transferRepository;
 
 
@@ -93,19 +92,26 @@ public class WalletServiceImpl implements WalletService {
 
         Page<Transfer> transfers = transferRepository.findHistory(wallet.getId(), pageable);
 
-        return transfers.map(t -> {
-            User fromUser = userRepository.findByWalletId(t.getFromWallet().getId())
-                    .orElse(null);
+        Set<Long> walletIds = transfers.stream()
+                .flatMap(t -> Stream.of(
+                        t.getFromWallet().getId(),
+                        t.getToWallet().getId()
+                ))
+                .collect(Collectors.toSet());
 
-            User toUser = userRepository.findByWalletId(t.getToWallet().getId())
-                    .orElse(null);
+        List<User> users = userRepository.findByWalletIdIn(walletIds);
 
-            return TransferHistoryResponse.from(
-                    t,
-                    fromUser,
-                    toUser,
-                    Objects.equals(t.getFromWallet().getId(), wallet.getId())
-            );
-        });
+        Map<Long, User> usersByWalletId = new HashMap<>();
+
+        for (User u : users) {
+            usersByWalletId.put(u.getWallet().getId(), u);
+        }
+
+        return transfers.map(t -> TransferHistoryResponse.from(
+                t,
+                usersByWalletId.get(t.getFromWallet().getId()),
+                usersByWalletId.get(t.getToWallet().getId()),
+                Objects.equals(t.getFromWallet().getId(), wallet.getId())
+        ));
     }
 }

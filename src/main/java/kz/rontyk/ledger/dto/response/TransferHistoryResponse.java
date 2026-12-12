@@ -3,7 +3,6 @@ package kz.rontyk.ledger.dto.response;
 import kz.rontyk.ledger.entities.Transfer;
 import kz.rontyk.ledger.entities.User;
 import kz.rontyk.ledger.entities.enums.Currency;
-import kz.rontyk.ledger.entities.enums.SystemWalletCode;
 import kz.rontyk.ledger.entities.enums.TransferStatus;
 import kz.rontyk.ledger.entities.enums.TransferType;
 
@@ -30,7 +29,7 @@ public record TransferHistoryResponse(
         String fromUserName;
         String toUserName;
 
-        if (transfer.getFromWallet().getSystemWalletCode() == SystemWalletCode.EXTERNAL) {
+        if (transfer.getTransferType() == TransferType.TOPUP) {
             fromUserName = "Transfer from other bank";
         } else {
             fromUserName = fromUser != null
