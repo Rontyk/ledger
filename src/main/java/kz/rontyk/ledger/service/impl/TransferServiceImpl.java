@@ -21,10 +21,18 @@ public class TransferServiceImpl implements TransferService {
     @Override
     @Transactional
     public Transfer p2p(long fromWalletId, long toWalletId, long money) {
-        Wallet fromWallet = walletRepository.findById(fromWalletId)
+
+        long firstId = Math.min(fromWalletId, toWalletId);
+        long secondId = Math.max(fromWalletId, toWalletId);
+
+        Wallet first = walletRepository.findByIdForUpdate(firstId)
                 .orElseThrow(() -> new WalletNotFoundException("Wallet not found"));
-        Wallet toWallet = walletRepository.findById(toWalletId)
+        Wallet second = walletRepository.findByIdForUpdate(secondId)
                 .orElseThrow(() -> new WalletNotFoundException("Wallet not found"));
+
+        Wallet fromWallet = fromWalletId == firstId ? first : second;
+        Wallet toWallet = toWalletId == secondId ? second : first;
+
         Transfer transfer = Transfer.p2p(fromWallet, toWallet, money);
         fromWallet.debit(money);
         toWallet.credit(money);
@@ -36,10 +44,10 @@ public class TransferServiceImpl implements TransferService {
     @Override
     @Transactional
     public void topUp(long walletId, long amount) {
-        Wallet userWallet = walletRepository.findById(walletId)
+        Wallet userWallet = walletRepository.findByIdForUpdate(walletId)
                 .orElseThrow(() -> new WalletNotFoundException("Wallet not found"));
 
-        Wallet externalWallet = walletRepository.findBySystemWalletCode(SystemWalletCode.EXTERNAL)
+        Wallet externalWallet = walletRepository.findBySystemWalletCodeForUpdate(SystemWalletCode.EXTERNAL)
                 .orElseThrow(() -> new IllegalStateException("External wallet did not found"));
 
         Transfer transfer = Transfer.topUp(externalWallet, userWallet, amount);

@@ -16,6 +16,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Sort;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.*;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -183,6 +187,133 @@ class TransferServiceTest {
                 .isInstanceOf(InsufficientFundsException.class);
 
         assertThat(sumOfAllWallets()).isZero();
+    }
+
+    @Test
+    void lostUpdateInTransfers() throws Exception {
+        long transferCountBefore = transferRepository.count();
+        Wallet a = newUserWalletWith(1000);
+        Wallet b = newUserWallet();
+
+        ExecutorService pool = Executors.newFixedThreadPool(10);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> futures = new ArrayList<>();
+
+        try {
+            for (int i = 0; i < 10; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    transferService.p2p(a.getId(), b.getId(), 100);
+                    return null;
+                }));
+            }
+
+            start.countDown();
+
+            for (Future<?> f : futures) {
+                f.get();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        Wallet actualA = walletRepository.findById(a.getId()).orElseThrow();
+        Wallet actualB = walletRepository.findById(b.getId()).orElseThrow();
+
+        assertThat(transferRepository.count()).isEqualTo(transferCountBefore + 11);
+        assertThat(List.of(balanceOf(actualA), balanceOf(actualB))).containsExactly(0L, 1000L);
+    }
+
+    @Test
+    void doubleSpending() throws Exception {
+        Wallet a = newUserWalletWith(100);
+        Wallet b = newUserWallet();
+
+        long transferCountBefore = transferRepository.count();
+
+        ExecutorService pool = Executors.newFixedThreadPool(10);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> futures = new ArrayList<>();
+
+        try {
+            for (int i = 0; i < 10; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    transferService.p2p(a.getId(), b.getId(), 100);
+                    return null;
+                }));
+            }
+
+            start.countDown();
+
+            int successes = 0;
+            int insufficientFunds = 0;
+
+            for (Future<?> future : futures) {
+                try {
+                    future.get();
+                    successes++;
+                } catch (ExecutionException e) {
+                    if (e.getCause() instanceof InsufficientFundsException) {
+                        insufficientFunds++;
+                    } else {
+                        throw e;
+                    }
+                }
+            }
+
+            assertThat(successes).isEqualTo(1);
+            assertThat(insufficientFunds).isEqualTo(9);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        Wallet actualA = walletRepository.findById(a.getId()).orElseThrow();
+        Wallet actualB = walletRepository.findById(b.getId()).orElseThrow();
+
+        assertThat(balanceOf(actualA)).isEqualTo(0L);
+        assertThat(balanceOf(actualB)).isEqualTo(100L);
+        assertThat(transferRepository.count()).isEqualTo(transferCountBefore + 1);
+    }
+
+    @Test
+    void testForDeadLock() throws Exception {
+        Wallet a = newUserWalletWith(1000);
+        Wallet b = newUserWalletWith(1000);
+
+        ExecutorService pool = Executors.newFixedThreadPool(10);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> futures = new ArrayList<>();
+
+        try {
+            for (int i = 0; i < 5; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    transferService.p2p(a.getId(), b.getId(), 100);
+                    return null;
+                }));
+
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    transferService.p2p(b.getId(), a.getId(), 100);
+                    return null;
+                }));
+            }
+
+            start.countDown();
+
+            for (Future<?> future : futures) {
+                future.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        Wallet actualA = walletRepository.findById(a.getId()).orElseThrow();
+        Wallet actualB = walletRepository.findById(b.getId()).orElseThrow();
+
+        assertThat(balanceOf(actualA)).isEqualTo(1000L);
+        assertThat(balanceOf(actualB)).isEqualTo(1000L);
     }
 
     private Wallet newUserWallet() {
