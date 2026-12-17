@@ -371,6 +371,23 @@ class TransferControllerTest {
                 .isEqualTo(queriesFor10);
     }
 
+    @Test
+    void p2pReturns400WhenIdempotencyKeyIsMissing() throws Exception {
+        Client sender = clientWithWallet("Sender", "Test");
+        Client recipient = clientWithWallet("Recipient", "Test");
+        topUp(sender, 1_000);
+
+        mockMvc.perform(post("/api/transfers/p2p")
+                        .with(sender.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"toPhone\": \"%s\", \"amount\": 100}"
+                                .formatted(recipient.phone())))
+                .andExpect(status().isBadRequest());
+
+        assertThat(balanceOf(sender)).isEqualTo(1_000L);
+        assertThat(balanceOf(recipient)).isZero();
+    }
+
     private record Client(UUID sub, String phone, RequestPostProcessor token) {
     }
 
@@ -402,6 +419,7 @@ class TransferControllerTest {
 
     private static MockHttpServletRequestBuilder p2pRequest(String toPhone, long amount) {
         return post("/api/transfers/p2p")
+                .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"toPhone\": \"%s\", \"amount\": %d}".formatted(toPhone, amount));
     }

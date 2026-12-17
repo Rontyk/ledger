@@ -5,6 +5,7 @@ import kz.rontyk.ledger.entities.Wallet;
 import kz.rontyk.ledger.entities.enums.SystemWalletCode;
 import kz.rontyk.ledger.entities.enums.TransferStatus;
 import kz.rontyk.ledger.entities.enums.TransferType;
+import kz.rontyk.ledger.exception.IdempotencyKeyConflictException;
 import kz.rontyk.ledger.exception.InsufficientFundsException;
 import kz.rontyk.ledger.exception.WalletNotFoundException;
 import kz.rontyk.ledger.repository.TransferRepository;
@@ -18,6 +19,7 @@ import org.springframework.data.domain.Sort;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -80,7 +82,7 @@ class TransferServiceTest {
         Wallet from = newUserWalletWith(1000);
         Wallet to = newUserWallet();
 
-        transferService.p2p(from.getId(), to.getId(), 300);
+        transferService.p2p(from.getId(), to.getId(), 300, UUID.randomUUID());
 
         assertThat(balanceOf(from)).isEqualTo(700);
         assertThat(balanceOf(to)).isEqualTo(300);
@@ -92,7 +94,7 @@ class TransferServiceTest {
         Wallet to = newUserWallet();
         long countBefore = transferRepository.count();
 
-        transferService.p2p(from.getId(), to.getId(), 300);
+        transferService.p2p(from.getId(), to.getId(), 300, UUID.randomUUID());
 
         assertThat(transferRepository.count()).isEqualTo(countBefore + 1);
         Transfer last = lastTransfer();
@@ -106,7 +108,7 @@ class TransferServiceTest {
         Wallet from = newUserWalletWith(1000);
         Wallet to = newUserWallet();
 
-        transferService.p2p(from.getId(), to.getId(), 1000);
+        transferService.p2p(from.getId(), to.getId(), 1000, UUID.randomUUID());
 
         assertThat(balanceOf(from)).isZero();
         assertThat(balanceOf(to)).isEqualTo(1000);
@@ -118,7 +120,7 @@ class TransferServiceTest {
         Wallet to = newUserWallet();
         long countBefore = transferRepository.count();
 
-        assertThatThrownBy(() -> transferService.p2p(from.getId(), to.getId(), 1001))
+        assertThatThrownBy(() -> transferService.p2p(from.getId(), to.getId(), 1001, UUID.randomUUID()))
                 .isInstanceOf(InsufficientFundsException.class);
 
         assertThat(balanceOf(from)).isEqualTo(1000);
@@ -130,7 +132,7 @@ class TransferServiceTest {
     void p2pToSelfThrows() {
         Wallet wallet = newUserWalletWith(1000);
 
-        assertThatThrownBy(() -> transferService.p2p(wallet.getId(), wallet.getId(), 100))
+        assertThatThrownBy(() -> transferService.p2p(wallet.getId(), wallet.getId(), 100, UUID.randomUUID()))
                 .isInstanceOf(IllegalArgumentException.class);
 
         assertThat(balanceOf(wallet)).isEqualTo(1000);
@@ -141,7 +143,7 @@ class TransferServiceTest {
         Wallet from = newUserWalletWith(1000);
         Wallet to = newUserWallet();
 
-        assertThatThrownBy(() -> transferService.p2p(from.getId(), to.getId(), 0))
+        assertThatThrownBy(() -> transferService.p2p(from.getId(), to.getId(), 0, UUID.randomUUID()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -150,7 +152,7 @@ class TransferServiceTest {
         Wallet from = newUserWalletWith(1000);
         Wallet to = newUserWallet();
 
-        assertThatThrownBy(() -> transferService.p2p(from.getId(), to.getId(), -100))
+        assertThatThrownBy(() -> transferService.p2p(from.getId(), to.getId(), -100, UUID.randomUUID()))
                 .isInstanceOf(IllegalArgumentException.class);
 
         assertThat(balanceOf(from)).isEqualTo(1000);
@@ -161,7 +163,7 @@ class TransferServiceTest {
     void p2pFromMissingWalletThrows() {
         Wallet to = newUserWallet();
 
-        assertThatThrownBy(() -> transferService.p2p(Long.MAX_VALUE, to.getId(), 100))
+        assertThatThrownBy(() -> transferService.p2p(Long.MAX_VALUE, to.getId(), 100, UUID.randomUUID()))
                 .isInstanceOf(WalletNotFoundException.class);
     }
 
@@ -169,7 +171,7 @@ class TransferServiceTest {
     void p2pToMissingWalletThrowsAndRollsBack() {
         Wallet from = newUserWalletWith(1000);
 
-        assertThatThrownBy(() -> transferService.p2p(from.getId(), Long.MAX_VALUE, 100))
+        assertThatThrownBy(() -> transferService.p2p(from.getId(), Long.MAX_VALUE, 100, UUID.randomUUID()))
                 .isInstanceOf(WalletNotFoundException.class);
 
         assertThat(balanceOf(from)).isEqualTo(1000);
@@ -181,9 +183,9 @@ class TransferServiceTest {
         Wallet b = newUserWallet();
 
         transferService.topUp(a.getId(), 5000);
-        transferService.p2p(a.getId(), b.getId(), 1200);
+        transferService.p2p(a.getId(), b.getId(), 1200, UUID.randomUUID());
         transferService.topUp(b.getId(), 300);
-        assertThatThrownBy(() -> transferService.p2p(b.getId(), a.getId(), 999_999))
+        assertThatThrownBy(() -> transferService.p2p(b.getId(), a.getId(), 999_999, UUID.randomUUID()))
                 .isInstanceOf(InsufficientFundsException.class);
 
         assertThat(sumOfAllWallets()).isZero();
@@ -203,7 +205,7 @@ class TransferServiceTest {
             for (int i = 0; i < 10; i++) {
                 futures.add(pool.submit(() -> {
                     start.await();
-                    transferService.p2p(a.getId(), b.getId(), 100);
+                    transferService.p2p(a.getId(), b.getId(), 100, UUID.randomUUID());
                     return null;
                 }));
             }
@@ -239,7 +241,7 @@ class TransferServiceTest {
             for (int i = 0; i < 10; i++) {
                 futures.add(pool.submit(() -> {
                     start.await();
-                    transferService.p2p(a.getId(), b.getId(), 100);
+                    transferService.p2p(a.getId(), b.getId(), 100, UUID.randomUUID());
                     return null;
                 }));
             }
@@ -289,13 +291,13 @@ class TransferServiceTest {
             for (int i = 0; i < 5; i++) {
                 futures.add(pool.submit(() -> {
                     start.await();
-                    transferService.p2p(a.getId(), b.getId(), 100);
+                    transferService.p2p(a.getId(), b.getId(), 100, UUID.randomUUID());
                     return null;
                 }));
 
                 futures.add(pool.submit(() -> {
                     start.await();
-                    transferService.p2p(b.getId(), a.getId(), 100);
+                    transferService.p2p(b.getId(), a.getId(), 100, UUID.randomUUID());
                     return null;
                 }));
             }
@@ -315,6 +317,131 @@ class TransferServiceTest {
         assertThat(balanceOf(actualA)).isEqualTo(1000L);
         assertThat(balanceOf(actualB)).isEqualTo(1000L);
     }
+
+    @Test
+    void sameIdempotencyKeyReturnsSameTransfer() {
+        Wallet a = newUserWalletWith(1000);
+        Wallet b = newUserWallet();
+
+        long transferCountBefore = transferRepository.count();
+        UUID key = UUID.randomUUID();
+
+        Transfer first = transferService.p2p(
+                a.getId(), b.getId(), 100, key
+        );
+
+        Transfer second = transferService.p2p(
+                a.getId(), b.getId(), 100, key
+        );
+
+        assertThat(second.getId()).isEqualTo(first.getId());
+
+        Wallet actualA = walletRepository.findById(a.getId()).orElseThrow();
+        Wallet actualB = walletRepository.findById(b.getId()).orElseThrow();
+
+        assertThat(balanceOf(actualA)).isEqualTo(900L);
+        assertThat(balanceOf(actualB)).isEqualTo(100L);
+        assertThat(transferRepository.count()).isEqualTo(transferCountBefore + 1);
+    }
+
+    @Test
+    void differentIdempotencyKeysCreateDifferentTransfers() {
+        Wallet a = newUserWalletWith(1000);
+        Wallet b = newUserWallet();
+
+        long transferCountBefore = transferRepository.count();
+
+        Transfer first = transferService.p2p(
+                a.getId(), b.getId(), 100, UUID.randomUUID()
+        );
+
+        Transfer second = transferService.p2p(
+                a.getId(), b.getId(), 100, UUID.randomUUID()
+        );
+
+        assertThat(first.getId()).isNotEqualTo(second.getId());
+
+        Wallet actualA = walletRepository.findById(a.getId()).orElseThrow();
+        Wallet actualB = walletRepository.findById(b.getId()).orElseThrow();
+
+        assertThat(balanceOf(actualA)).isEqualTo(800L);
+        assertThat(balanceOf(actualB)).isEqualTo(200L);
+        assertThat(transferRepository.count()).isEqualTo(transferCountBefore + 2);
+    }
+
+    @Test
+    void concurrentRequestsWithSameIdempotencyKeyCreateOneTransfer()
+            throws Exception {
+        Wallet a = newUserWalletWith(1000);
+        Wallet b = newUserWallet();
+
+        long transferCountBefore = transferRepository.count();
+        UUID key = UUID.randomUUID();
+
+        ExecutorService pool = Executors.newFixedThreadPool(10);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Transfer>> futures = new ArrayList<>();
+
+        try {
+            for (int i = 0; i < 10; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return transferService.p2p(
+                            a.getId(), b.getId(), 100, key
+                    );
+                }));
+            }
+
+            start.countDown();
+
+            List<Transfer> results = new ArrayList<>();
+
+            for (Future<Transfer> future : futures) {
+                results.add(future.get());
+            }
+
+            long expectedId = results.getFirst().getId();
+
+            assertThat(results)
+                    .allSatisfy(transfer ->
+                            assertThat(transfer.getId()).isEqualTo(expectedId));
+
+        } finally {
+            pool.shutdownNow();
+        }
+
+        Wallet actualA = walletRepository.findById(a.getId()).orElseThrow();
+        Wallet actualB = walletRepository.findById(b.getId()).orElseThrow();
+
+        assertThat(balanceOf(actualA)).isEqualTo(900L);
+        assertThat(balanceOf(actualB)).isEqualTo(100L);
+        assertThat(transferRepository.count()).isEqualTo(transferCountBefore + 1);
+    }
+
+    @Test
+    void sameIdempotencyKeyWithDifferentAmountReturns422() {
+        Wallet a = newUserWalletWith(1000);
+        Wallet b = newUserWallet();
+
+        long transferCountBefore = transferRepository.count();
+        UUID key = UUID.randomUUID();
+
+        Transfer first = transferService.p2p(
+                a.getId(), b.getId(), 100, key
+        );
+
+        assertThatThrownBy(() -> transferService.p2p(
+                a.getId(), b.getId(), 200, key
+        )).isInstanceOf(IdempotencyKeyConflictException.class);
+
+        Wallet actualA = walletRepository.findById(a.getId()).orElseThrow();
+        Wallet actualB = walletRepository.findById(b.getId()).orElseThrow();
+
+        assertThat(balanceOf(actualA)).isEqualTo(900L);
+        assertThat(balanceOf(actualB)).isEqualTo(100L);
+        assertThat(transferRepository.count()).isEqualTo(transferCountBefore + 1);
+    }
+
 
     private Wallet newUserWallet() {
         return walletRepository.save(Wallet.forUser());
