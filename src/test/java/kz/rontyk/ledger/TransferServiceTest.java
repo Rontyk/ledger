@@ -419,7 +419,7 @@ class TransferServiceTest {
     }
 
     @Test
-    void sameIdempotencyKeyWithDifferentAmountReturns422() {
+    void sameIdempotencyKeyWithDifferentAmountThrows() {
         Wallet a = newUserWalletWith(1000);
         Wallet b = newUserWallet();
 

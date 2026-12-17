@@ -1,5 +1,6 @@
 package kz.rontyk.ledger;
 
+import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManagerFactory;
 import kz.rontyk.ledger.entities.Wallet;
 import kz.rontyk.ledger.repository.TransferRepository;
@@ -388,6 +389,48 @@ class TransferControllerTest {
         assertThat(balanceOf(recipient)).isZero();
     }
 
+    @Test
+    void repeatedP2pWithSameIdempotencyKeyMovesMoneyOnce() throws Exception {
+        Client sender = clientWithWallet("Sender", "Test");
+        Client recipient = clientWithWallet("Recipient", "Test");
+        topUp(sender, 1_000);
+        long transfersBefore = transferRepository.count();
+        UUID key = UUID.randomUUID();
+
+        String firstReceipt = mockMvc.perform(p2pRequest(recipient.phone(), 100, key).with(sender.token()))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        Number firstId = JsonPath.read(firstReceipt, "$.id");
+
+        mockMvc.perform(p2pRequest(recipient.phone(), 100, key).with(sender.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(firstId))
+                .andExpect(jsonPath("$.amount").value(100));
+
+        assertThat(balanceOf(sender)).isEqualTo(900);
+        assertThat(balanceOf(recipient)).isEqualTo(100);
+        assertThat(transferRepository.count()).isEqualTo(transfersBefore + 1);
+    }
+
+    @Test
+    void sameIdempotencyKeyWithDifferentAmountReturns422() throws Exception {
+        Client sender = clientWithWallet("Sender", "Test");
+        Client recipient = clientWithWallet("Recipient", "Test");
+        topUp(sender, 1_000);
+        long transfersBefore = transferRepository.count();
+        UUID key = UUID.randomUUID();
+
+        mockMvc.perform(p2pRequest(recipient.phone(), 100, key).with(sender.token()))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(p2pRequest(recipient.phone(), 200, key).with(sender.token()))
+                .andExpect(status().is(422));
+
+        assertThat(balanceOf(sender)).isEqualTo(900);
+        assertThat(balanceOf(recipient)).isEqualTo(100);
+        assertThat(transferRepository.count()).isEqualTo(transfersBefore + 1);
+    }
+
     private record Client(UUID sub, String phone, RequestPostProcessor token) {
     }
 
@@ -418,8 +461,12 @@ class TransferControllerTest {
     }
 
     private static MockHttpServletRequestBuilder p2pRequest(String toPhone, long amount) {
+        return p2pRequest(toPhone, amount, UUID.randomUUID());
+    }
+
+    private static MockHttpServletRequestBuilder p2pRequest(String toPhone, long amount, UUID idempotencyKey) {
         return post("/api/transfers/p2p")
-                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .header("Idempotency-Key", idempotencyKey.toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"toPhone\": \"%s\", \"amount\": %d}".formatted(toPhone, amount));
     }
