@@ -12,6 +12,6 @@ public interface WalletService {
     WalletResponse open(UUID keycloakId);
     WalletResponse getWallet(UUID keycloakId);
     WalletResponse topUp(UUID keycloakId, long amount);
-    TransferResponse p2pByPhone(UUID fromKeycloakId, String toPhone, long amount);
+    TransferResponse p2pByPhone(UUID fromKeycloakId, String toPhone, long amount, UUID idempotencyKey);
     Page<TransferHistoryResponse> transferHistory(UUID keycloakId, Pageable pageable);
 }

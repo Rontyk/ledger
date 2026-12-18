@@ -64,7 +64,7 @@ public class WalletServiceImpl implements WalletService {
 
     @Override
     @Transactional
-    public TransferResponse p2pByPhone(UUID fromKeycloakId, String toPhone, long amount) {
+    public TransferResponse p2pByPhone(UUID fromKeycloakId, String toPhone, long amount, UUID idempotencyKey) {
         User fromUser = userRepository.findByKeycloakId(fromKeycloakId)
                 .orElseThrow(() -> new UserNotFoundException("Profile is not activated, call POST /api/me first"));
         Wallet fromWallet = fromUser.getWallet();
@@ -73,7 +73,7 @@ public class WalletServiceImpl implements WalletService {
                 .orElseThrow(() -> new UserNotFoundException("Recipient not found"));
         Wallet toWallet = toUser.getWallet();
         if(toWallet == null) throw new WalletNotFoundException("Recipient has no wallet");
-        Transfer transfer = transferService.p2p(fromWallet.getId(), toWallet.getId(), amount);
+        Transfer transfer = transferService.p2p(fromWallet.getId(), toWallet.getId(), amount, idempotencyKey);
         return TransferResponse.from(transfer, toUser.nameForHistory());
     }
 

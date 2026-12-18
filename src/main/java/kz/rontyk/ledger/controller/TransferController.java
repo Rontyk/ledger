@@ -17,6 +17,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.UUID;
+
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/transfers")
@@ -25,8 +27,8 @@ public class TransferController {
     private final WalletService walletService;
 
     @PostMapping("/p2p")
-    public ResponseEntity<TransferResponse> p2p(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody P2pRequest p2pRequest) {
-        TransferResponse transferResponse = walletService.p2pByPhone(KeycloakProfile.keycloakId(jwt), p2pRequest.toPhone(), p2pRequest.amount());
+    public ResponseEntity<TransferResponse> p2p(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody P2pRequest p2pRequest, @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+        TransferResponse transferResponse = walletService.p2pByPhone(KeycloakProfile.keycloakId(jwt), p2pRequest.toPhone(), p2pRequest.amount(), idempotencyKey);
         return ResponseEntity.status(HttpStatus.CREATED).body(transferResponse);
     }
 
