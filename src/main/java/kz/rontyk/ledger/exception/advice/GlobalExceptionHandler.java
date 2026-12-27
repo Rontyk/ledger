@@ -18,7 +18,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
-    @ExceptionHandler({PhoneAlreadyTakenException.class, WalletAlreadyExistException.class, ObjectOptimisticLockingFailureException.class})
+    @ExceptionHandler({PhoneAlreadyTakenException.class, WalletAlreadyExistException.class})
     public ProblemDetail handleConflict(RuntimeException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
     }
@@ -37,5 +37,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail handleUnexpected(Exception ex) {
         log.error("Unexpected error", ex);
         return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "Internal error");
+    }
+
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ProblemDetail walletDoubleOpening(Exception e){
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Profile was changed by another request, try again");
     }
 }

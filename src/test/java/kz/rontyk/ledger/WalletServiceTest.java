@@ -127,35 +127,6 @@ public class WalletServiceTest {
         return new Client(sub, phone, token);
     }
 
-    private Client clientWithWallet(String name, String surname) throws Exception {
-        Client client = activatedClient(name, surname);
-        mockMvc.perform(post("/api/me/wallet").with(client.token())).andExpect(status().isCreated());
-        return client;
-    }
-
-    private void topUp(Client client, long amount) throws Exception {
-        mockMvc.perform(post("/api/me/wallet/top-up").with(client.token())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"amount\": %d}".formatted(amount)))
-                .andExpect(status().isOk());
-    }
-
-    private long balanceOf(Client client) {
-        long walletId = userRepository.findByKeycloakId(client.sub()).orElseThrow().getWallet().getId();
-        return walletRepository.findById(walletId).orElseThrow().getMoney();
-    }
-
-    private static MockHttpServletRequestBuilder p2pRequest(String toPhone, long amount) {
-        return p2pRequest(toPhone, amount, UUID.randomUUID());
-    }
-
-    private static MockHttpServletRequestBuilder p2pRequest(String toPhone, long amount, UUID idempotencyKey) {
-        return post("/api/transfers/p2p")
-                .header("Idempotency-Key", idempotencyKey.toString())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"toPhone\": \"%s\", \"amount\": %d}".formatted(toPhone, amount));
-    }
-
     private static RequestPostProcessor token(UUID sub, String phone, String name, String surname) {
         return jwt().jwt(j -> j
                 .subject(sub.toString())
