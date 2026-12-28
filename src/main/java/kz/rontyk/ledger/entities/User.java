@@ -63,4 +63,8 @@ public class User extends AbstractEntity<Long> {
     @OneToOne(fetch = FetchType.LAZY, cascade = CascadeType.PERSIST)
     @JoinColumn(name = "wallet_id", referencedColumnName = "id")
     private Wallet wallet;
+
+    @Version
+    @Column(nullable = false)
+    private Long version;
 }
