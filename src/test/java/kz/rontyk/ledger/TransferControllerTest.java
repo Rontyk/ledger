@@ -2,6 +2,7 @@ package kz.rontyk.ledger;
 
 import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManagerFactory;
+import kz.rontyk.ledger.constants.MoneyLimits;
 import kz.rontyk.ledger.entities.Wallet;
 import kz.rontyk.ledger.repository.TransferRepository;
 import kz.rontyk.ledger.repository.UserRepository;
@@ -22,13 +23,13 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
-import static org.hamcrest.Matchers.hasSize;
 
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
@@ -429,6 +430,20 @@ class TransferControllerTest {
         assertThat(balanceOf(sender)).isEqualTo(900);
         assertThat(balanceOf(recipient)).isEqualTo(100);
         assertThat(transferRepository.count()).isEqualTo(transfersBefore + 1);
+    }
+
+    @Test
+    void p2pLimitChecking() throws Exception{
+        Client a = clientWithWallet("Tom", "T");
+        Client b = clientWithWallet("Bob", "B");
+        topUp(a, MoneyLimits.MAX_FOR_ONE_OPERATION);
+        topUp(a, 500_000);
+        mockMvc.perform(post("/api/me/wallet/top-up").with(b.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": %d}".formatted(MoneyLimits.MAX_FOR_ONE_OPERATION + 1)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(p2pRequest(b.phone, MoneyLimits.MAX_FOR_ONE_OPERATION + 1).with(a.token)).andExpect(status().isBadRequest());
+        mockMvc.perform(p2pRequest(b.phone, MoneyLimits.MAX_FOR_ONE_OPERATION).with(a.token)).andExpect(status().isCreated());
     }
 
     private record Client(UUID sub, String phone, RequestPostProcessor token) {
