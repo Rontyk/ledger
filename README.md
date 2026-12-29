@@ -1,47 +1,115 @@
 # Ledger
 
-Ядро кошелька в духе Kaspi Gold: кошельки, пополнения, переводы между людьми. Учебный проект на Java 21 и Spring Boot 4.
+[![CI](https://github.com/Rontyk/ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/Rontyk/ledger/actions/workflows/ci.yml)
 
-Деньги хранятся в long в тиынах. Баланс меняется только через методы кошелька, обычный кошелек не может уйти в минус, а сумма всех кошельков в системе всегда равна нулю: деньги заходят снаружи через системный кошелек EXTERNAL. Правила продублированы в базе через CHECK и UNIQUE, чтобы их нельзя было обойти прямым запросом.
+Бэкенд кошелька в духе Kaspi Gold: юзер открывает кошелек, пополняет его и переводит деньги другим по номеру телефона. Учебный проект, на нем я разбираюсь, как не терять деньги при одновременных запросах.
 
-## Стек
+**Стек:** Java 21, Spring Boot 4.1, Spring Data JPA и Hibernate 7, PostgreSQL 17, Flyway, Spring Security, Keycloak 26, Testcontainers, GitHub Actions.
 
-Spring Boot 4.1, Spring Data JPA, Hibernate 7, PostgreSQL 17, Flyway, Spring Security как OAuth2 Resource Server, Keycloak 26, Testcontainers, GitHub Actions.
+## Правила для денег
 
-## Как устроена авторизация
+- Суммы хранятся в `long` в тиынах, 1 ₸ = 100 тиынов.
+- Кошелек юзера не уходит в минус. Это проверяет и код, и `CHECK` в базе.
+- Сумма всех кошельков всегда равна нулю. При пополнении деньги приходят с системного кошелька EXTERNAL, ему минус разрешен.
+- За одну операцию проходит не больше 2 000 000 ₸.
 
-Логины и пароли хранит Keycloak, приложение только проверяет его токены: подпись по публичным ключам Keycloak, срок жизни, issuer и audience `ledger-api`. Сессий на сервере нет.
+## Что может пойти не так и как это решено
 
-Юзер в нашей базе связан с юзером Keycloak через `keycloak_id` (claim `sub`). При первом `POST /api/me` профиль создается по токену: имя, фамилия, телефон берутся из его claims. Повторный вызов возвращает того же юзера, а если телефон в Keycloak поменялся, переносит новый номер к нам.
+**Два перевода с одного кошелька одновременно.** Оба читают старый баланс, и одно списание теряется. Перед переводом оба кошелька блокируются через `SELECT ... FOR UPDATE`, второй запрос ждет первого.
 
-| Метод | URL | Ответ |
-|---|---|---|
-| `POST` | `/api/me` | `201` профиль создан, `200` уже был, `409` телефон занят, `400` телефон не в формате +7XXXXXXXXXX |
-| `GET` | `/api/me` | `200` профиль, `404` профиль не активирован |
+**Алиса переводит Бобу, а Боб в эту же секунду Алисе.** Если каждый заблокирует сначала свой кошелек, оба зависнут в дедлоке. Кошельки всегда блокируются по возрастанию id, поэтому порядок у всех одинаковый.
 
-Без токена или с испорченным токеном любой запрос получает `401`. Ошибки отдаются в формате ProblemDetail (RFC 9457).
+**Ответ потерялся, и клиент отправил перевод еще раз.** Клиент присылает заголовок `Idempotency-Key` с UUID. На повтор с тем же ключом сервер вернет первый перевод и ничего не спишет. Если ключ тот же, а сумма или получатель другие, ответ `422`. В базе на пару кошелек и ключ стоит `UNIQUE`.
+
+**Десять запросов открывают один и тот же кошелек.** У юзера есть поле `@Version`. Первый запрос проходит, остальные получают `409`. Блокировка тут оптимистичная, потому что юзер меняется редко. У кошельков конфликты частые, особенно у EXTERNAL, и там запросы стоят в очереди.
+
+**N+1 в истории переводов.** Имена для всей страницы достаются одним запросом.
+
+## API
+
+Все запросы идут с заголовком `Authorization: Bearer <токен>`, без него ответ `401`. Суммы в запросах и ответах указаны в тиынах.
+
+| Метод | URL | Что делает | Успех | Ошибки |
+|---|---|---|---|---|
+| `POST` | `/api/me` | создает профиль по токену, при повторе обновляет телефон | `201`, `200` если уже был | `400`, `409` телефон занят |
+| `GET` | `/api/me` | профиль | `200` | `404` |
+| `POST` | `/api/me/wallet` | открывает кошелек | `201` | `404`, `409` уже открыт |
+| `GET` | `/api/me/wallet` | баланс | `200` | `404` |
+| `POST` | `/api/me/wallet/top-up` | пополнение | `200` | `400`, `404` |
+| `POST` | `/api/transfers/p2p` | перевод по телефону, нужен `Idempotency-Key` | `201` | `400`, `404`, `422` не хватает денег или ключ занят |
+| `GET` | `/api/transfers/history` | история, параметры `page` и `size` (по умолчанию 20, максимум 100) | `200` | `404` |
+
+Ошибки приходят в формате ProblemDetail (RFC 9457).
+
+Пароли хранит Keycloak. Приложение проверяет подпись токена, срок, issuer и audience `ledger-api`, сессий на сервере нет. Чей кошелек трогать, решает claim `sub` из токена, поэтому перевести деньги с чужого кошелька нельзя.
 
 ## Запуск
 
-Нужны Java 21 и Docker.
+Нужны Java 21 и Docker. Команды ниже для bash, на Windows подойдет Git Bash.
 
-1. Скопируй `.env.example` в `.env` и заполни значения. `KEYCLOAK_ISSUER_URI` должен быть `http://localhost:<KEYCLOAK_PORT>/realms/ledger`.
-2. Подними Postgres и Keycloak:
+1. Скопируй `.env.example` в `.env` и заполни. Пароли придумай свои:
+
+   ```
+   DATABASE_USERNAME=ledger
+   DATABASE_PASSWORD=
+   DATABASE_DOMAIN=localhost
+   DATABASE_PORT=5432
+   DATABASE_NAME=ledger
+   KEYCLOAK_ADMIN=admin
+   KEYCLOAK_PASSWORD=
+   KEYCLOAK_PORT=8180
+   KEYCLOAK_ISSUER_URI=http://localhost:8180/realms/ledger
+   ```
+
+2. Подними Postgres и Keycloak. Realm `ledger` импортируется сам, в нем уже есть юзеры `alice` и `bob` с паролем `qwerty`. Они только для локального запуска.
+
    ```bash
    docker compose up -d
    ```
-   Realm `ledger` с клиентами и тестовыми юзерами `alice` и `bob` (пароль `qwerty`) импортируется сам из `keycloak/realm-export.json`. Это только для локальной разработки.
-3. Запусти приложение:
+
+3. Запусти приложение, оно поднимется на порту 8080:
+
    ```bash
    ./gradlew bootRun
    ```
-4. Получи токен и активируй профиль:
-   ```bash
-   TOKEN=$(curl -s -X POST http://localhost:<KEYCLOAK_PORT>/realms/ledger/protocol/openid-connect/token \
-     -d grant_type=password -d client_id=ledger-cli -d username=alice -d password=qwerty | jq -r .access_token)
 
-   curl -i -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/me
-   ```
+### Первый перевод
+
+Получи токены, понадобится `jq`:
+
+```bash
+token() {
+  curl -s http://localhost:8180/realms/ledger/protocol/openid-connect/token \
+    -d grant_type=password -d client_id=ledger-cli \
+    -d username=$1 -d password=qwerty | jq -r .access_token
+}
+ALICE=$(token alice)
+BOB=$(token bob)
+```
+
+Создай обоим профиль и кошелек:
+
+```bash
+for T in "$ALICE" "$BOB"; do
+  curl -X POST -H "Authorization: Bearer $T" http://localhost:8080/api/me
+  curl -X POST -H "Authorization: Bearer $T" http://localhost:8080/api/me/wallet
+done
+```
+
+Пополни кошелек Алисы на 1000 ₸ и переведи Бобу 250 ₸:
+
+```bash
+curl -X POST http://localhost:8080/api/me/wallet/top-up \
+  -H "Authorization: Bearer $ALICE" -H "Content-Type: application/json" \
+  -d '{"amount": 100000}'
+
+curl -X POST http://localhost:8080/api/transfers/p2p \
+  -H "Authorization: Bearer $ALICE" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: 7d3f1c52-0b7e-4a53-9a64-2f1d8c0e5b11" \
+  -d '{"toPhone": "+77010000002", "amount": 25000}'
+```
+
+Отправь последний запрос еще раз: вернется тот же перевод, а баланс не изменится. Для нового перевода нужен новый UUID.
 
 ## Тесты
 
@@ -49,8 +117,12 @@ Spring Boot 4.1, Spring Data JPA, Hibernate 7, PostgreSQL 17, Flyway, Spring Sec
 ./gradlew test
 ```
 
-Тесты идут на настоящем Postgres в Testcontainers, Keycloak для них не нужен: токены подкладываются через `jwt()` из spring-security-test. Есть проверки на откат транзакции при ошибке перевода и на то, что сумма всех кошельков остается нулевой.
+Нужен запущенный Docker: тесты сами поднимают настоящий Postgres через Testcontainers. Keycloak для них не нужен. Гонки проверяются потоками, например десять потоков одновременно открывают один кошелек, и открыться должен ровно один.
 
-## Что дальше
+## Чего пока нет
 
-REST для кошелька и переводов, защита от lost update при одновременных переводах, идемпотентность запросов.
+- Повтор пополнения не защищен: два одинаковых запроса пополнят кошелек дважды.
+- Нет лимита на сумму переводов за сутки.
+- Таблицы для магазинов, заказов и заморозки денег в базе есть, но API к ним еще не написан.
+
+Следующим будет Swagger, потом деплой и оплата в магазине с заморозкой суммы.
